@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Pathfinding | Hybrid GA + A*</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #f3f4f6;
+            --card-bg: #ffffff;
+            --primary: #4f46e5;
+            --secondary: #8b5cf6;
+            --success: #10b981;
+            --danger: #ef4444;
+            --dark: #1f2937;
+            --text-muted: #6b7280;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--dark);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            background: var(--card-bg);
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+            text-align: center;
+            max-width: 900px;
+            width: 100%;
+        }
+
+        h1 { margin: 0 0 5px 0; font-weight: 700; color: var(--dark); }
+        .subtitle { color: var(--text-muted); margin-bottom: 25px; font-size: 0.95rem; }
+
+        .grid-wrapper {
+            display: inline-block;
+            background: #e5e7eb;
+            padding: 8px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+
+        .grid {
+            display: grid;
+            /* Linking grid size to Python config */
+            grid-template-columns: repeat({{ config.COLS }}, 42px);
+            gap: 4px;
+        }
+
+        .cell {
+            width: 42px;
+            height: 42px;
+            background: white;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .cell:hover { transform: scale(1.08); z-index: 2; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        .cell.wall { background: var(--dark); animation: pop 0.2s; }
+        .cell.start { background: var(--success); box-shadow: 0 0 12px rgba(16, 185, 129, 0.4); }
+        .cell.goal { background: var(--danger); box-shadow: 0 0 12px rgba(239, 68, 68, 0.4); }
+        .cell.path { background: #00d2ff; animation: path-flow 0.4s forwards; }
+
+        @keyframes path-flow {
+            from { transform: scale(0.3); opacity: 0; border-radius: 50%; }
+            to { transform: scale(1); opacity: 1; border-radius: 6px; }
+        }
+
+        @keyframes pop { from { transform: scale(0.8); } to { transform: scale(1); } }
+
+        .controls {
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+            margin: 10px 0 25px 0;
+        }
+
+        .btn {
+            padding: 12px 22px;
+            border: none;
+            border-radius: 10px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-astar { background: var(--primary); color: white; }
+        .btn-hybrid { background: var(--secondary); color: white; }
+        .btn-reset { background: #f3f4f6; color: var(--dark); border: 1px solid #d1d5db; }
+
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 5px 12px rgba(0,0,0,0.1); }
+
+        .stats-panel {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            border-top: 1px solid #eee;
+            padding-top: 25px;
+        }
+
+        .stat-box { padding: 15px; background: #f9fafb; border-radius: 12px; text-align: center; }
+        .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 700; }
+        .stat-value { font-size: 20px; font-weight: 700; color: var(--dark); margin-top: 5px; }
+
+        .instructions { font-size: 13px; color: var(--text-muted); margin-top: 20px; font-style: italic; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Pathfinding Optimizer</h1>
+        <p class="subtitle">AI Hybrid Approach: Genetic Algorithm + A* Search</p>
+
+        <div class="grid-wrapper">
+            <div class="grid" id="grid">
+                {% for r in range(config.ROWS) %}
+                    {% for c in range(config.COLS) %}
+                        <div class="cell" id="c-{{r}}-{{c}}" onclick="onCellClick({{r}},{{c}})"></div>
+                    {% endfor %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="controls">
+            <button class="btn btn-astar" onclick="solve(false)">Run Standard A*</button>
+            <button class="btn btn-hybrid" onclick="solve(true)">Run Hybrid (GA Optimizer)</button>
+            <button class="btn btn-reset" onclick="location.reload()">Clear / Reset</button>
+        </div>
+
+        <div class="stats-panel">
+            <div class="stat-box">
+                <div class="stat-label">Nodes Expanded</div>
+                <div id="nodes-val" class="stat-value">-</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Calculated Weight</div>
+                <div id="weight-val" class="stat-value">-</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">Algorithm Status</div>
+                <div id="status-val" class="stat-value" style="color: var(--primary);">Idle</div>
+            </div>
+        </div>
+
+        <p class="instructions">
+            <b>1.</b> Click to set <b>Start</b> | <b>2.</b> Click to set <b>Goal</b> | <b>3.</b> Click to draw <b>Walls</b>
+        </p>
+    </div>
+
+    <script>
+        // Setup Grid Data based on Flask Config
+        let gridData = Array({{ config.ROWS }}).fill().map(() => Array({{ config.COLS }}).fill(0));
+        let start = null, goal = null;
+
+        // Interaction Handler
+        function onCellClick(r, c) {
+            const el = document.getElementById(`c-${r}-${c}`);
+
+            if (!start) {
+                start = [r, c];
+                el.classList.add('start');
+            } else if (!goal) {
+                if (r === start[0] && c === start[1]) return;
+                goal = [r, c];
+                el.classList.add('goal');
+            } else {
+                if ((r === start[0] && c === start[1]) || (r === goal[0] && c === goal[1])) return;
+                gridData[r][c] = 1 - gridData[r][c];
+                el.classList.toggle('wall');
+            }
+        }
+
+        // Fetch Data from Flask Server
+        async function solve(isHybrid) {
+            if (!start || !goal) return alert("Please set Start and Goal nodes first!");
+
+            document.getElementById('status-val').innerText = "Computing...";
+            document.getElementById('status-val').style.color = "var(--secondary)";
+
+            try {
+                const res = await fetch('/process', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ grid: gridData, start, goal, is_hybrid: isHybrid })
+                });
+
+                // Corrected line: removed the extra 'response' variable
+                const data = await res.json();
+
+                if (data.path) {
+                    renderPath(data.path);
+                    document.getElementById('nodes-val').innerText = data.nodes;
+                    document.getElementById('weight-val').innerText = data.weight;
+                    document.getElementById('status-val').innerText = "Found Path";
+                    document.getElementById('status-val').style.color = "var(--success)";
+                } else {
+                    alert("Path not found! The goal might be blocked.");
+                    document.getElementById('status-val').innerText = "No Path";
+                    document.getElementById('status-val').style.color = "var(--danger)";
+                }
+            } catch (err) {
+                console.error(err);
+                document.getElementById('status-val').innerText = "Server Error";
+            }
+        }
+
+        // Draw the found path on the grid
+        function renderPath(path) {
+            // Remove existing paths
+            document.querySelectorAll('.cell').forEach(c => c.classList.remove('path'));
+
+            path.forEach(([r, c]) => {
+                const el = document.getElementById(`c-${r}-${c}`);
+                if (!el.classList.contains('start') && !el.classList.contains('goal')) {
+                    el.classList.add('path');
+                }
+            });
+        }
+    </script>
+</body>
+</html>
